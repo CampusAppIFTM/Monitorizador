@@ -1,9 +1,12 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
+  doc,
   onSnapshot,
   orderBy,
   query,
+  updateDoc,
 } from "firebase/firestore";
 
 import { db } from "../../firebaseConfig";
@@ -43,4 +46,12 @@ export function observarMonitorias(aoAtualizar, aoFalhar) {
 
 export function adicionarMonitoria(monitoria) {
   return addDoc(collection(db, "monitorias"), monitoria);
+}
+
+export function atualizarMonitoria(id, monitoria) {
+  return updateDoc(doc(db, "monitorias", id), monitoria);
+}
+
+export function excluirMonitoria(id) {
+  return deleteDoc(doc(db, "monitorias", id));
 }

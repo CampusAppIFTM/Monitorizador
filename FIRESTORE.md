@@ -1,9 +1,9 @@
 # Firestore setup
 
 The app reads the `monitorias` collection in real time and lets signed-in
-institutional users add documents from the **Adicionar** button. It does not
-edit or delete documents. Sign in with an institutional account, then use
-Firebase Console to create the collection and any initial documents.
+institutional users add, edit, and delete documents from the **Monitorias** tab.
+Sign in with an institutional account, then use Firebase Console to create the
+collection and any initial documents.
 
 ## Document fields
 
@@ -90,42 +90,45 @@ details before treating them as actual IFTM offerings.
 
 ## Security rules
 
-Publish these rules in **Firestore Database → Rules**. They let signed-in users with either institutional email domain read and create
-valid monitorias, while denying client updates and deletes. Existing entries can
-still be edited or removed in Firebase Console.
+Publish these rules in **Firestore Database → Rules**. They let signed-in users
+with either institutional email domain read, create, update, and delete monitorias.
+Create and update operations must include all valid monitoria fields.
 
 ```text
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /monitorias/{monitoriaId} {
-      allow read: if request.auth != null
-        && request.auth.token.email is string
-        && (
-          request.auth.token.email.matches('.*@estudante[.]iftm[.]edu[.]br$')
-          || request.auth.token.email.matches('.*@iftm[.]edu[.]br$')
-        );
-      allow create: if request.auth != null
-        && request.auth.token.email is string
-        && (
-          request.auth.token.email.matches('.*@estudante[.]iftm[.]edu[.]br$')
-          || request.auth.token.email.matches('.*@iftm[.]edu[.]br$')
-        )
-        && request.resource.data.keys().hasAll([
-          'nome', 'dia', 'horario', 'sala', 'monitor', 'area', 'ordem'
-        ])
-        && request.resource.data.keys().hasOnly([
-          'nome', 'dia', 'horario', 'sala', 'monitor', 'area', 'ordem'
-        ])
-        && request.resource.data.nome is string
-        && request.resource.data.dia is string
-        && request.resource.data.horario is string
-        && request.resource.data.sala is string
-        && request.resource.data.monitor is string
-        && request.resource.data.area is string
-        && request.resource.data.ordem is number
-        && request.resource.data.ordem > 0;
-      allow update, delete: if false;
+      function isInstitutionalUser() {
+        return request.auth != null
+          && request.auth.token.email is string
+          && (
+            request.auth.token.email.matches('.*@estudante[.]iftm[.]edu[.]br$')
+            || request.auth.token.email.matches('.*@iftm[.]edu[.]br$')
+          );
+      }
+
+      function hasValidMonitoriaFields(data) {
+        return data.keys().hasAll([
+            'nome', 'dia', 'horario', 'sala', 'monitor', 'area', 'ordem'
+          ])
+          && data.keys().hasOnly([
+            'nome', 'dia', 'horario', 'sala', 'monitor', 'area', 'ordem'
+          ])
+          && data.nome is string
+          && data.dia is string
+          && data.horario is string
+          && data.sala is string
+          && data.monitor is string
+          && data.area is string
+          && data.ordem is number
+          && data.ordem > 0;
+      }
+
+      allow read: if isInstitutionalUser();
+      allow create, update: if isInstitutionalUser()
+        && hasValidMonitoriaFields(request.resource.data);
+      allow delete: if isInstitutionalUser();
     }
   }
 }

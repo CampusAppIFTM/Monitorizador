@@ -1,18 +1,24 @@
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { sair } from "../services/autenticacao";
-import { adicionarMonitoria, observarMonitorias } from "../services/monitorias";
+import {
+  adicionarMonitoria,
+  atualizarMonitoria,
+  excluirMonitoria,
+  observarMonitorias,
+} from "../services/monitorias";
 
 const coresMaterias = ["#e2f0e8", "#f7ead5", "#e5e7f8", "#dceefa", "#f4e3eb", "#e9efd9"];
 
@@ -22,6 +28,34 @@ const abas = [
   { id: "calendario", label: "Calendário", icon: "□" },
   { id: "conta", label: "Conta", icon: "○" },
 ];
+
+const diasDaSemana = [
+  { nome: "Segunda-feira", abreviado: "SEG" },
+  { nome: "Terça-feira", abreviado: "TER" },
+  { nome: "Quarta-feira", abreviado: "QUA" },
+  { nome: "Quinta-feira", abreviado: "QUI" },
+  { nome: "Sexta-feira", abreviado: "SEX" },
+  { nome: "Sábado", abreviado: "SÁB" },
+  { nome: "Domingo", abreviado: "DOM" },
+];
+
+const indiceDoDia = (dia) => {
+  const normalizado = dia
+    ?.toLocaleLowerCase("pt-BR")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s*-?\s*feira$/, "")
+    .trim();
+
+  return diasDaSemana.findIndex(({ nome }) => {
+    const nomeNormalizado = nome
+      .toLocaleLowerCase("pt-BR")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/\s*-?\s*feira$/, "");
+    return normalizado === nomeNormalizado;
+  });
+};
 
 const saudacao = () => {
   const hora = new Date().getHours();
@@ -37,6 +71,7 @@ const HomeScreen = ({ usuario }) => {
   const [carregandoMonitorias, setCarregandoMonitorias] = useState(true);
   const [erroMonitorias, setErroMonitorias] = useState(false);
   const [adicionando, setAdicionando] = useState(false);
+  const [monitoriaEmEdicao, setMonitoriaEmEdicao] = useState(null);
   const [salvandoMonitoria, setSalvandoMonitoria] = useState(false);
   const [erroFormulario, setErroFormulario] = useState("");
   const [campos, setCampos] = useState({
@@ -48,6 +83,7 @@ const HomeScreen = ({ usuario }) => {
     area: "",
   });
   const primeiroNome = usuario.displayName?.trim().split(" ")[0] ?? "estudante";
+  const insets = useSafeAreaInsets();
   const proximaOrdem =
     monitorias.reduce((maior, item) => Math.max(maior, item.ordem), 0) + 1;
 
@@ -92,11 +128,11 @@ const HomeScreen = ({ usuario }) => {
 
     if (abaAtiva === "calendario") {
       return (
-        <View style={styles.emptyState}>
-          <Text style={styles.emptyIcon}>□</Text>
-          <Text style={styles.emptyTitle}>Seu calendário</Text>
-          <Text style={styles.emptyText}>As monitorias da semana aparecerão aqui.</Text>
-        </View>
+        <Calendario
+          itens={monitorias}
+          carregando={carregandoMonitorias}
+          erro={erroMonitorias}
+        />
       );
     }
 
@@ -110,8 +146,10 @@ const HomeScreen = ({ usuario }) => {
             aoAlterar={(campo, valor) =>
               setCampos((atuais) => ({ ...atuais, [campo]: valor }))
             }
+            editar={Boolean(monitoriaEmEdicao)}
             aoCancelar={() => {
               setAdicionando(false);
+              setMonitoriaEmEdicao(null);
               setErroFormulario("");
             }}
             aoSalvar={aoSalvarMonitoria}
@@ -133,9 +171,24 @@ const HomeScreen = ({ usuario }) => {
               monitor: "",
               area: "",
             });
+            setMonitoriaEmEdicao(null);
             setErroFormulario("");
             setAdicionando(true);
           }}
+          aoEditar={(item) => {
+            setMonitoriaEmEdicao(item);
+            setCampos({
+              nome: item.nome,
+              dia: item.dia,
+              horario: item.horario,
+              sala: item.sala,
+              monitor: item.monitor,
+              area: item.area,
+            });
+            setErroFormulario("");
+            setAdicionando(true);
+          }}
+          aoExcluir={confirmarExclusao}
         />
       );
     }
@@ -202,10 +255,18 @@ const HomeScreen = ({ usuario }) => {
     setSalvandoMonitoria(true);
     setErroFormulario("");
     try {
-      await adicionarMonitoria({ ...monitoria, ordem: proximaOrdem });
+      if (monitoriaEmEdicao) {
+        await atualizarMonitoria(monitoriaEmEdicao.id, {
+          ...monitoria,
+          ordem: monitoriaEmEdicao.ordem,
+        });
+      } else {
+        await adicionarMonitoria({ ...monitoria, ordem: proximaOrdem });
+      }
       setAdicionando(false);
+      setMonitoriaEmEdicao(null);
     } catch (erro) {
-      console.log("Falha ao adicionar monitoria no Firestore:", erro);
+      console.log("Falha ao salvar monitoria no Firestore:", erro);
       setErroFormulario(
         "Não foi possível salvar. Verifique a conexão e se as regras do Firestore permitem adicionar monitorias."
       );
@@ -214,12 +275,37 @@ const HomeScreen = ({ usuario }) => {
     }
   };
 
+  const confirmarExclusao = (item) => {
+    Alert.alert(
+      "Excluir monitoria",
+      `Deseja excluir ${item.nome}? Esta ação não pode ser desfeita.`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Excluir",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await excluirMonitoria(item.id);
+            } catch (erro) {
+              console.log("Falha ao excluir monitoria do Firestore:", erro);
+              Alert.alert(
+                "Não foi possível excluir",
+                "Verifique sua conexão e as regras do Firestore e tente novamente."
+              );
+            }
+          },
+        },
+      ]
+    );
+  };
+
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {renderConteudo()}
       </ScrollView>
-      <View style={styles.nav}>
+      <View style={[styles.nav, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         {abas.map((aba) => {
           const ativa = aba.id === abaAtiva;
           return (
@@ -246,7 +332,7 @@ const Avatar = ({ usuario, grande = false }) => (
   )
 );
 
-const Monitorias = ({ itens, carregando, erro, aoAdicionar }) => (
+const Monitorias = ({ itens, carregando, erro, aoAdicionar, aoEditar, aoExcluir }) => (
   <>
     <View style={styles.monitoriasHeader}>
       <View>
@@ -268,7 +354,15 @@ const Monitorias = ({ itens, carregando, erro, aoAdicionar }) => (
       <StatusVazio mensagem="Ainda não há monitorias cadastradas." />
     ) : (
       <View style={styles.list}>
-        {itens.map((item, index) => <MonitoriaRow key={item.id} item={item} index={index} />)}
+        {itens.map((item, index) => (
+          <MonitoriaRow
+            key={item.id}
+            item={item}
+            index={index}
+            aoEditar={() => aoEditar(item)}
+            aoExcluir={() => aoExcluir(item)}
+          />
+        ))}
       </View>
     )}
   </>
@@ -276,6 +370,7 @@ const Monitorias = ({ itens, carregando, erro, aoAdicionar }) => (
 
 const FormularioMonitoria = ({
   campos,
+  editar,
   erro,
   salvando,
   aoAlterar,
@@ -296,9 +391,11 @@ const FormularioMonitoria = ({
       <Pressable style={styles.backButton} onPress={aoCancelar} disabled={salvando}>
         <Text style={styles.backButtonText}>‹  Voltar para monitorias</Text>
       </Pressable>
-      <Text style={styles.pageTitle}>Nova monitoria</Text>
+      <Text style={styles.pageTitle}>{editar ? "Editar monitoria" : "Nova monitoria"}</Text>
       <Text style={[styles.muted, styles.formSubtitle]}>
-        Preencha os dados para adicionar à lista.
+        {editar
+          ? "Atualize os dados desta monitoria."
+          : "Preencha os dados para adicionar à lista."}
       </Text>
 
       {entradas.map((entrada) => (
@@ -328,7 +425,9 @@ const FormularioMonitoria = ({
         {salvando ? (
           <ActivityIndicator color="#fff" />
         ) : (
-          <Text style={styles.saveButtonText}>Adicionar monitoria</Text>
+          <Text style={styles.saveButtonText}>
+            {editar ? "Salvar alterações" : "Adicionar monitoria"}
+          </Text>
         )}
       </Pressable>
     </View>
@@ -341,7 +440,7 @@ const StatusVazio = ({ mensagem }) => (
   </View>
 );
 
-const MonitoriaRow = ({ item, index }) => (
+const MonitoriaRow = ({ item, index, aoEditar, aoExcluir }) => (
   <View style={styles.monitoriaRow}>
     <View style={[styles.subjectIcon, { backgroundColor: coresMaterias[index % coresMaterias.length] }]}>
       <Text style={styles.subjectIconText}>{item.nome.charAt(0)}</Text>
@@ -351,8 +450,101 @@ const MonitoriaRow = ({ item, index }) => (
       <Text style={styles.monitoriaMeta}>{item.dia} · {item.horario} · Sala {item.sala}</Text>
       <Text style={styles.monitoriaMonitor}>Monitor: {item.monitor} ({item.area})</Text>
     </View>
+    {aoEditar && aoExcluir ? (
+      <View style={styles.monitoriaActions}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Editar ${item.nome}`}
+          style={styles.actionButton}
+          onPress={aoEditar}
+        >
+          <Text style={styles.editAction}>Editar</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Excluir ${item.nome}`}
+          style={styles.actionButton}
+          onPress={aoExcluir}
+        >
+          <Text style={styles.deleteAction}>Excluir</Text>
+        </Pressable>
+      </View>
+    ) : null}
   </View>
 );
+
+const Calendario = ({ itens, carregando, erro }) => {
+  const hoje = new Date();
+  const indiceHoje = (hoje.getDay() + 6) % 7;
+  const inicioSemana = new Date(hoje);
+  inicioSemana.setDate(hoje.getDate() - indiceHoje);
+  inicioSemana.setHours(0, 0, 0, 0);
+
+  const dias = diasDaSemana.map((dia, indice) => {
+    const data = new Date(inicioSemana);
+    data.setDate(inicioSemana.getDate() + indice);
+    return {
+      ...dia,
+      data,
+      ehHoje: indice === indiceHoje,
+      monitorias: itens
+        .filter((item) => indiceDoDia(item.dia) === indice)
+        .sort((a, b) => a.horario.localeCompare(b.horario)),
+    };
+  });
+  const formatarData = (data) =>
+    data.toLocaleDateString("pt-BR", { day: "numeric", month: "short" });
+
+  return (
+    <>
+      <Text style={styles.pageTitle}>Calendário</Text>
+      <Text style={styles.muted}>Agenda semanal · {formatarData(dias[0].data)} – {formatarData(dias[6].data)}</Text>
+      {carregando ? (
+        <View style={styles.statusCard}>
+          <ActivityIndicator color="#0d6b45" />
+          <Text style={styles.statusText}>Carregando monitorias...</Text>
+        </View>
+      ) : erro ? (
+        <StatusVazio mensagem="Não foi possível carregar as monitorias. Verifique a conexão e as regras do Firestore." />
+      ) : itens.length === 0 ? (
+        <StatusVazio mensagem="Ainda não há monitorias para mostrar no calendário." />
+      ) : (
+        <View style={styles.calendarList}>
+          {dias.map((dia) => (
+            <View
+              key={dia.abreviado}
+              style={[styles.calendarDay, dia.ehHoje && styles.calendarDayToday]}
+            >
+              <View style={[styles.calendarDate, dia.ehHoje && styles.calendarDateToday]}>
+                <Text style={[styles.calendarDateNumber, dia.ehHoje && styles.calendarDateNumberToday]}>
+                  {dia.data.getDate()}
+                </Text>
+                <Text style={[styles.calendarDateLabel, dia.ehHoje && styles.calendarDateNumberToday]}>
+                  {dia.abreviado}
+                </Text>
+              </View>
+              <View style={styles.calendarEvents}>
+                {dia.monitorias.length > 0 ? (
+                  dia.monitorias.map((item) => (
+                    <View key={item.id} style={styles.calendarEvent}>
+                      <Text style={styles.calendarEventTime}>{item.horario}</Text>
+                      <View style={styles.calendarEventDetails}>
+                        <Text style={styles.calendarEventName}>{item.nome}</Text>
+                        <Text style={styles.calendarEventRoom}>Sala {item.sala} · {item.monitor}</Text>
+                      </View>
+                    </View>
+                  ))
+                ) : (
+                  <Text style={styles.noCalendarEvent}>Sem monitorias</Text>
+                )}
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
+    </>
+  );
+};
 
 export default HomeScreen;
 
@@ -384,7 +576,7 @@ const styles = StyleSheet.create({
   monitoriaName: { color: "#183a2d", fontSize: 16, fontWeight: "800", marginBottom: 4 },
   monitoriaMeta: { color: "#637b70", fontSize: 12, marginBottom: 5 },
   monitoriaMonitor: { color: "#96a79f", fontSize: 11 },
-  nav: { flexDirection: "row", backgroundColor: "#fff", borderTopWidth: 1, borderTopColor: "#edf2ee", paddingTop: 10, paddingBottom: 8 },
+  nav: { flexDirection: "row", backgroundColor: "#fff", borderTopWidth: 1, borderTopColor: "#edf2ee", paddingTop: 10 },
   navItem: { flex: 1, alignItems: "center" },
   navIcon: { color: "#9aaba2", fontSize: 22, height: 27 },
   navIconActive: { color: "#0d6b45" },
@@ -397,10 +589,6 @@ const styles = StyleSheet.create({
   emailConta: { color: "#789087", fontSize: 14, marginTop: 5 },
   botaoSair: { backgroundColor: "#0d6b45", borderRadius: 14, paddingVertical: 14, paddingHorizontal: 35, marginTop: 34 },
   botaoSairTexto: { color: "#fff", fontWeight: "800", fontSize: 15 },
-  emptyState: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 180 },
-  emptyIcon: { color: "#0d6b45", fontSize: 48, marginBottom: 16 },
-  emptyTitle: { color: "#12352a", fontSize: 21, fontWeight: "800", marginBottom: 8 },
-  emptyText: { color: "#789087", textAlign: "center", fontSize: 14 },
   statusCard: { alignItems: "center", justifyContent: "center", backgroundColor: "#fff", borderRadius: 18, borderWidth: 1, borderColor: "#edf2ee", padding: 22, marginTop: 24 },
   statusText: { color: "#789087", fontSize: 13, textAlign: "center", lineHeight: 20 },
   monitoriasHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
@@ -416,4 +604,23 @@ const styles = StyleSheet.create({
   saveButton: { alignItems: "center", justifyContent: "center", backgroundColor: "#0d6b45", minHeight: 50, borderRadius: 14, marginTop: 8, marginBottom: 20 },
   saveButtonDisabled: { opacity: 0.7 },
   saveButtonText: { color: "#fff", fontSize: 15, fontWeight: "800" },
+  monitoriaActions: { alignItems: "flex-end", justifyContent: "center", gap: 7, marginLeft: 8 },
+  actionButton: { paddingVertical: 5, paddingHorizontal: 3 },
+  editAction: { color: "#0d6b45", fontSize: 12, fontWeight: "800" },
+  deleteAction: { color: "#b42318", fontSize: 12, fontWeight: "700" },
+  calendarList: { marginTop: 22 },
+  calendarDay: { flexDirection: "row", alignItems: "stretch", backgroundColor: "#fff", borderRadius: 16, borderWidth: 1, borderColor: "#edf2ee", padding: 11, marginBottom: 10 },
+  calendarDayToday: { borderColor: "#0d6b45", backgroundColor: "#f4faf6" },
+  calendarDate: { width: 49, minHeight: 54, alignItems: "center", justifyContent: "center", borderRadius: 13, backgroundColor: "#f0f5f2", marginRight: 11 },
+  calendarDateToday: { backgroundColor: "#0d6b45" },
+  calendarDateNumber: { color: "#315545", fontSize: 19, fontWeight: "800" },
+  calendarDateNumberToday: { color: "#fff" },
+  calendarDateLabel: { color: "#789087", fontSize: 10, fontWeight: "800", marginTop: 2 },
+  calendarEvents: { flex: 1, justifyContent: "center" },
+  calendarEvent: { flexDirection: "row", alignItems: "center", paddingVertical: 5 },
+  calendarEventTime: { width: 48, color: "#0d6b45", fontSize: 12, fontWeight: "800" },
+  calendarEventDetails: { flex: 1 },
+  calendarEventName: { color: "#183a2d", fontSize: 13, fontWeight: "800" },
+  calendarEventRoom: { color: "#789087", fontSize: 11, marginTop: 2 },
+  noCalendarEvent: { color: "#a2b0a9", fontSize: 12, paddingVertical: 6 },
 });

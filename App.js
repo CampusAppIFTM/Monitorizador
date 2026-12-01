@@ -15,6 +15,7 @@
 import { useEffect, useState } from "react";
 import { StatusBar } from "expo-status-bar";
 import { View, StyleSheet } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { configurarGoogleSignin, observarUsuario } from "./src/services/autenticacao";
 import CarregandoScreen from "./src/screens/CarregandoScreen";
@@ -40,16 +41,18 @@ const App = () => {
   }, []); // array vazio: executa uma única vez, na montagem
 
   return (
-    <View style={styles.container}>
-      <StatusBar style="auto" />
-      {verificando ? (
-        <CarregandoScreen />
-      ) : usuario ? (
-        <HomeScreen usuario={usuario} />
-      ) : (
-        <LoginScreen />
-      )}
-    </View>
+    <SafeAreaProvider>
+      <View style={styles.container}>
+        <StatusBar style="auto" />
+        {verificando ? (
+          <CarregandoScreen />
+        ) : usuario ? (
+          <HomeScreen usuario={usuario} />
+        ) : (
+          <LoginScreen />
+        )}
+      </View>
+    </SafeAreaProvider>
   );
 };
 
