@@ -20,7 +20,7 @@
       "package": "com.iftm.monitorizador",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#B5E195"
       },
       "edgeToEdgeEnabled": true
     },
